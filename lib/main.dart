@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:webview_flutter/webview_flutter.dart';
 
 void main() => runApp(const LiveTvApp());
 
@@ -26,18 +27,16 @@ class LiveTvApp extends StatelessWidget {
 }
 
 class TvChannel {
-  final String name, category, region, description;
+  final String name, category, region, description, streamUrl;
   final IconData icon;
-  const TvChannel(this.name, this.category, this.region, this.description, this.icon);
+  const TvChannel(this.name, this.category, this.region, this.description, this.icon, this.streamUrl);
 }
 
 const channels = <TvChannel>[
-  TvChannel('Bangladesh TV', 'Bangladesh', 'BD', 'Official public broadcaster', Icons.live_tv),
-  TvChannel('Sangsad TV', 'Bangladesh', 'BD', 'Parliament television', Icons.account_balance),
-  TvChannel('BTV World', 'Bangladesh', 'BD', 'International service', Icons.public),
-  TvChannel('Sports', 'Sports', 'Global', 'Free-to-watch sports sources', Icons.sports_cricket),
-  TvChannel('News', 'News', 'Global', 'International news sources', Icons.newspaper),
-  TvChannel('Entertainment', 'Entertainment', 'Global', 'Free entertainment sources', Icons.movie),
+  TvChannel('BTV', 'Bangladesh', 'BD', 'Bangladesh Television — official live stream', Icons.live_tv, 'https://www.btvlive.gov.bd/channel/BTV'),
+  TvChannel('BTV News', 'Bangladesh', 'BD', 'Official news channel live stream', Icons.newspaper, 'https://www.btvlive.gov.bd/channel/BTV-News'),
+  TvChannel('BTV Chattogram', 'Bangladesh', 'BD', 'Official Chattogram channel live stream', Icons.public, 'https://www.btvlive.gov.bd/channel/BTV-Chattogram'),
+  TvChannel('Sangsad TV', 'Bangladesh', 'BD', 'Official parliamentary television live stream', Icons.account_balance, 'https://www.btvlive.gov.bd/channel/Sangsad-Television'),
 ];
 
 class HomeScreen extends StatefulWidget {
@@ -67,7 +66,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final cats = ['All', 'Bangladesh', 'Sports', 'News', 'Entertainment'];
+    final cats = ['All', 'Bangladesh'];
     final visible = channels.where((c) {
       final matchesCategory = category == 'All' || c.category == category;
       final matchesQuery = c.name.toLowerCase().contains(query.toLowerCase());
@@ -141,17 +140,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 decoration: BoxDecoration(color: panel, borderRadius: BorderRadius.circular(18), border: Border.all(color: Colors.white10)),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(18),
-                  onTap: () => showModalBottomSheet(context: context, backgroundColor: panel, builder: (_) => Padding(
-                    padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(c.icon, size: 46, color: accent), const SizedBox(height: 12),
-                      Text(c.name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                      const SizedBox(height: 8), Text(c.description, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white70)),
-                      const SizedBox(height: 16),
-                      const Text('Stream link is being verified. Only authorized free-to-watch streams will be enabled.', textAlign: TextAlign.center, style: TextStyle(color: Colors.orangeAccent, fontSize: 12)),
-                      const SizedBox(height: 12),
-                      FilledButton.icon(onPressed: () { Navigator.pop(context); _toggleFavorite(c.name); }, icon: Icon(fav ? Icons.favorite : Icons.favorite_border), label: Text(fav ? 'Remove favorite' : 'Add to favorites')),
-                    ]),
-                  )),
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ChannelPlayerScreen(channel: c))),
                   child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Row(children: [
                       Container(width: 42, height: 42, decoration: BoxDecoration(color: accent.withValues(alpha: .13), borderRadius: BorderRadius.circular(12)), child: Icon(c.icon, color: accent)),
@@ -175,4 +164,72 @@ class _HomeScreenState extends State<HomeScreen> {
       ),
     );
   }
+}
+
+
+class ChannelPlayerScreen extends StatefulWidget {
+  final TvChannel channel;
+  const ChannelPlayerScreen({super.key, required this.channel});
+
+  @override
+  State<ChannelPlayerScreen> createState() => _ChannelPlayerScreenState();
+}
+
+class _ChannelPlayerScreenState extends State<ChannelPlayerScreen> {
+  late final WebViewController controller;
+  bool loading = true;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    controller = WebViewController()
+      ..setJavaScriptMode(JavaScriptMode.unrestricted)
+      ..setBackgroundColor(const Color(0xFF000000))
+      ..setNavigationDelegate(NavigationDelegate(
+        onPageStarted: (_) => setState(() { loading = true; error = null; }),
+        onPageFinished: (_) => setState(() => loading = false),
+        onWebResourceError: (e) {
+          if (e.isForMainFrame == true) setState(() { loading = false; error = e.description; });
+        },
+      ))
+      ..loadRequest(Uri.parse(widget.channel.streamUrl));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Colors.black,
+    appBar: AppBar(
+      backgroundColor: navy,
+      title: Text(widget.channel.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+      actions: [
+        IconButton(
+          tooltip: 'Reload stream',
+          onPressed: () { setState(() { loading = true; error = null; }); controller.reload(); },
+          icon: const Icon(Icons.refresh),
+        ),
+      ],
+    ),
+    body: Stack(children: [
+      WebViewWidget(controller: controller),
+      if (loading) const Align(
+        alignment: Alignment.topCenter,
+        child: LinearProgressIndicator(color: accent, backgroundColor: Colors.white12),
+      ),
+      if (error != null) Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            const Icon(Icons.wifi_off, color: Colors.orangeAccent, size: 42),
+            const SizedBox(height: 12),
+            const Text('লাইভ স্ট্রিম লোড হচ্ছে না', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            Text(error!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60)),
+            const SizedBox(height: 14),
+            FilledButton.icon(onPressed: () { setState(() { loading = true; error = null; }); controller.reload(); }, icon: const Icon(Icons.refresh), label: const Text('আবার চেষ্টা করুন')),
+          ]),
+        ),
+      ),
+    ]),
+  );
 }
